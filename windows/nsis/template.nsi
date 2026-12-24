@@ -117,7 +117,18 @@ Section "$(SECTION_MAIN)" SecMain
     
     ; Create uninstaller
     WriteUninstaller "$INSTDIR\Uninstall.exe"
-    
+
+    ; Older templates put an application and an uninstall shortcut in a
+    ; ${APP_NAME} folder. Remove that layout so upgrading cannot leave both
+    ; a stale folder and the current top-level shortcut in the Start Menu.
+    ${If} ${FileExists} "$SMPROGRAMS\${APP_NAME}\$(APP_DISPLAY_NAME).lnk"
+        Delete "$SMPROGRAMS\${APP_NAME}\$(APP_DISPLAY_NAME).lnk"
+    ${EndIf}
+    ${If} ${FileExists} "$SMPROGRAMS\${APP_NAME}\$(SHORTCUT_UNINSTALL).lnk"
+        Delete "$SMPROGRAMS\${APP_NAME}\$(SHORTCUT_UNINSTALL).lnk"
+    ${EndIf}
+    RMDir "$SMPROGRAMS\${APP_NAME}"
+
     ; Write registry entries
     WriteRegStr HKCU "Software\${APP_NAME}" "InstallDir" "$INSTDIR"
     WriteRegStr HKCU "Software\${APP_NAME}" "Version" "${APP_VERSION}"
@@ -144,9 +155,7 @@ Section "$(SECTION_DESKTOP)" SecDesktop
 SectionEnd
 
 Section "$(SECTION_STARTMENU)" SecStartMenu
-    CreateDirectory "$SMPROGRAMS\${APP_NAME}"
-    CreateShortcut "$SMPROGRAMS\${APP_NAME}\$(APP_DISPLAY_NAME).lnk" "$INSTDIR\${APP_EXECUTABLE}" "" "$INSTDIR\${APP_EXECUTABLE}" 0
-    CreateShortcut "$SMPROGRAMS\${APP_NAME}\$(SHORTCUT_UNINSTALL).lnk" "$INSTDIR\Uninstall.exe" "" "$INSTDIR\Uninstall.exe" 0
+    CreateShortcut "$SMPROGRAMS\$(APP_DISPLAY_NAME).lnk" "$INSTDIR\${APP_EXECUTABLE}" "" "$INSTDIR\${APP_EXECUTABLE}" 0
 SectionEnd
 
 ; ============================================
@@ -209,15 +218,18 @@ Section "Uninstall"
         Delete "$DESKTOP\$(APP_DISPLAY_NAME).lnk"
     ${EndIf}
     
-    ; Remove Start Menu shortcuts
+    ; Remove the Start Menu shortcut created by this version.
+    ${If} ${FileExists} "$SMPROGRAMS\$(APP_DISPLAY_NAME).lnk"
+        Delete "$SMPROGRAMS\$(APP_DISPLAY_NAME).lnk"
+    ${EndIf}
+
+    ; Also remove the folder layout left by an older installation.
     ${If} ${FileExists} "$SMPROGRAMS\${APP_NAME}\$(APP_DISPLAY_NAME).lnk"
         Delete "$SMPROGRAMS\${APP_NAME}\$(APP_DISPLAY_NAME).lnk"
     ${EndIf}
-    
     ${If} ${FileExists} "$SMPROGRAMS\${APP_NAME}\$(SHORTCUT_UNINSTALL).lnk"
         Delete "$SMPROGRAMS\${APP_NAME}\$(SHORTCUT_UNINSTALL).lnk"
     ${EndIf}
-    
     RMDir "$SMPROGRAMS\${APP_NAME}"
     
     ; Remove registry entries

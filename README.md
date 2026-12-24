@@ -127,3 +127,4 @@ copies.
 | --- | --- |
 | `v1` | `APP_EXECUTABLE_NAME`, `APP_LIB_DIR`, `APP_DATA_DIR`, `APP_APPLICATION_ID`; `windows/nsis/**`. |
 | `1.1` | `v1` plus the WiX placeholders listed above; `windows/nsis/**` is unchanged. |
+| `1.2` | `1.1` plus a flattened NSIS Start Menu: one top-level `$(APP_DISPLAY_NAME).lnk`, no per-app folder and no uninstall shortcut; upgrades remove the old folder. No placeholder changed. |
