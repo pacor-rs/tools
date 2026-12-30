@@ -36,6 +36,46 @@ constants the installer uses:
 Note that the DEB payload uses `/usr/share` (architecture-independent data, per
 the FHS) while the AppImage AppDir mirrors the Flutter bundle layout.
 
+### Windows (NSIS)
+
+`windows/nsis/template.nsi` is rendered once per installer build. The same
+placeholders cover the per-user and per-machine modes; pacor selects the
+values from `platforms.windows.installer_format` (`{ nsis = "user" }` or
+`{ nsis = "machine" }`).
+
+| Placeholder | Meaning |
+| --- | --- |
+| `{{APP_NAME}}` | Project name: the install directory name and registry key. |
+| `{{APP_VERSION}}` | User-visible version, e.g. `1.0.0+1`. |
+| `{{APP_URL}}` | `[app].url`, written to `URLInfoAbout`. |
+| `{{APP_EXECUTABLE}}` | Runner executable name; the shortcut target. |
+| `{{APP_ICON_PATH}}` | Installer icon path. |
+| `{{BUILD_OUTPUT_DIR}}` | Build output directory embedded by `File /r`. |
+| `{{INSTALLER_OUTPUT_PATH}}` | Full path of the installer to write. |
+| `{{LANGUAGE_MACROS}}` `{{LANGUAGE_STRINGS}}` `{{LANGUAGE_INCLUDE}}` `{{VERSION_INFO}}` | Localized MUI languages, app strings, language-file includes and version resources. |
+| `{{DEFAULT_INSTALL_DIR}}` | Default `$INSTDIR` when `/D=` is absent and no previous installation is registered: `$LOCALAPPDATA\${APP_NAME}` (per-user) or `$PROGRAMFILES64\${APP_NAME}` (per-machine). |
+| `{{EXECUTION_LEVEL}}` | `user` or `admin`, passed to `RequestExecutionLevel`. NSIS embeds the value in both the installer and uninstaller manifests. |
+| `{{REGISTRY_ROOT}}` | `HKCU` or `HKLM`: the root of `Software\${APP_NAME}` (install metadata and the MUI language preference) and the uninstall entry. |
+| `{{SHELL_VAR_CONTEXT}}` | `current` or `all`, passed to `SetShellVarContext` in `.onInit` and `un.onInit`; `all` selects the all-users desktop and Start Menu. |
+
+Things the NSIS template has to respect:
+
+* `InstallDirRegKey` ignores `SetRegView`, so it cannot read the native
+  registry view of a per-machine installation. The template keeps the default
+  in `InstallDir`; in `.onInit`, after `SetRegView 64`, it compares `$INSTDIR`
+  with the expanded default. A different value came from `/D=` (which NSIS
+  removes from `$CMDLINE`) and wins; otherwise the previous `InstallDir` is
+  read from `{{REGISTRY_ROOT}}` and applied when present;
+* NSIS itself is a 32-bit process while pacor only packages 64-bit
+  applications. `SetRegView 64` is set in `.onInit` and `un.onInit` so HKLM
+  writes and deletes use the native view instead of `WOW6432Node`;
+* `SetShellVarContext` only affects whichever program runs it, so the
+  uninstaller sets the same context in `un.onInit` as the installer sets in
+  `.onInit`;
+* `RequestExecutionLevel` applies to the generated uninstaller too, which is
+  what lets a per-machine uninstall remove its HKLM entry and all-users
+  shortcuts.
+
 ### Windows (MSI)
 
 `windows/wix/main.wxs` is rendered **once per locale**, because
@@ -128,3 +168,4 @@ copies.
 | `v1` | `APP_EXECUTABLE_NAME`, `APP_LIB_DIR`, `APP_DATA_DIR`, `APP_APPLICATION_ID`; `windows/nsis/**`. |
 | `1.1` | `v1` plus the WiX placeholders listed above; `windows/nsis/**` is unchanged. |
 | `1.2` | `1.1` plus a flattened NSIS Start Menu: one top-level `$(APP_DISPLAY_NAME).lnk`, no per-app folder and no uninstall shortcut; upgrades remove the old folder. No placeholder changed. |
+| `1.3` | `1.2` plus NSIS per-machine support: `{{DEFAULT_INSTALL_DIR}}`, `{{EXECUTION_LEVEL}}`, `{{REGISTRY_ROOT}}` and `{{SHELL_VAR_CONTEXT}}`. The default per-user output keeps installing below `%LOCALAPPDATA%` without elevation. |

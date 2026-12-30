@@ -60,7 +60,7 @@ ManifestDPIAwareness PerMonitorV2
 ; ============================================
 ; Remember installer language selection
 ; ============================================
-!define MUI_LANGDLL_REGISTRY_ROOT "HKCU"
+!define MUI_LANGDLL_REGISTRY_ROOT "{{REGISTRY_ROOT}}"
 !define MUI_LANGDLL_REGISTRY_KEY "Software\${APP_NAME}"
 !define MUI_LANGDLL_REGISTRY_VALUENAME "Installer Language"
 
@@ -91,12 +91,14 @@ ManifestDPIAwareness PerMonitorV2
 Name "$(APP_DISPLAY_NAME) v${APP_VERSION}"
 OutFile "${INSTALLER_OUTPUT_PATH}"
 
-; Default installation directory
-InstallDir "$LOCALAPPDATA\${APP_NAME}"
-InstallDirRegKey HKCU "Software\${APP_NAME}" "InstallDir"
+; Default installation directory. The previous installation directory is
+; restored in .onInit after selecting the registry view: InstallDirRegKey
+; ignores SetRegView, so it would read the 32-bit view for a per-machine
+; installation.
+InstallDir "{{DEFAULT_INSTALL_DIR}}"
 
-; Request user-level execution (no admin required)
-RequestExecutionLevel user
+; `user` for a per-user install, `admin` for a per-machine install.
+RequestExecutionLevel {{EXECUTION_LEVEL}}
 
 ; ============================================
 ; Version information (generated from project config)
@@ -130,24 +132,24 @@ Section "$(SECTION_MAIN)" SecMain
     RMDir "$SMPROGRAMS\${APP_NAME}"
 
     ; Write registry entries
-    WriteRegStr HKCU "Software\${APP_NAME}" "InstallDir" "$INSTDIR"
-    WriteRegStr HKCU "Software\${APP_NAME}" "Version" "${APP_VERSION}"
+    WriteRegStr {{REGISTRY_ROOT}} "Software\${APP_NAME}" "InstallDir" "$INSTDIR"
+    WriteRegStr {{REGISTRY_ROOT}} "Software\${APP_NAME}" "Version" "${APP_VERSION}"
     
     ; Add to "Apps & Features" (Programs and Features)
-    WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP_NAME}" "DisplayName" "$(APP_DISPLAY_NAME)"
-    WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP_NAME}" "DisplayVersion" "${APP_VERSION}"
-    WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP_NAME}" "Publisher" "$(APP_PUBLISHER)"
-    WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP_NAME}" "URLInfoAbout" "${APP_URL}"
-    WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP_NAME}" "DisplayIcon" "$INSTDIR\${APP_EXECUTABLE}"
-    WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP_NAME}" "UninstallString" "$INSTDIR\Uninstall.exe"
-    WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP_NAME}" "QuietUninstallString" "$INSTDIR\Uninstall.exe /S"
-    WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP_NAME}" "NoModify" 1
-    WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP_NAME}" "NoRepair" 1
+    WriteRegStr {{REGISTRY_ROOT}} "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP_NAME}" "DisplayName" "$(APP_DISPLAY_NAME)"
+    WriteRegStr {{REGISTRY_ROOT}} "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP_NAME}" "DisplayVersion" "${APP_VERSION}"
+    WriteRegStr {{REGISTRY_ROOT}} "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP_NAME}" "Publisher" "$(APP_PUBLISHER)"
+    WriteRegStr {{REGISTRY_ROOT}} "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP_NAME}" "URLInfoAbout" "${APP_URL}"
+    WriteRegStr {{REGISTRY_ROOT}} "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP_NAME}" "DisplayIcon" "$INSTDIR\${APP_EXECUTABLE}"
+    WriteRegStr {{REGISTRY_ROOT}} "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP_NAME}" "UninstallString" "$INSTDIR\Uninstall.exe"
+    WriteRegStr {{REGISTRY_ROOT}} "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP_NAME}" "QuietUninstallString" "$INSTDIR\Uninstall.exe /S"
+    WriteRegDWORD {{REGISTRY_ROOT}} "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP_NAME}" "NoModify" 1
+    WriteRegDWORD {{REGISTRY_ROOT}} "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP_NAME}" "NoRepair" 1
     
     ; Calculate and write estimated installation size
     ${GetSize} "$INSTDIR" "/S=0K" $0 $1 $2
     IntFmt $0 "0x%08X" $0
-    WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP_NAME}" "EstimatedSize" "$0"
+    WriteRegDWORD {{REGISTRY_ROOT}} "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP_NAME}" "EstimatedSize" "$0"
 SectionEnd
 
 Section "$(SECTION_DESKTOP)" SecDesktop
@@ -162,8 +164,26 @@ SectionEnd
 ; Installer Functions
 ; ============================================
 Function .onInit
+    ; pacor only packages 64-bit applications, while NSIS itself is a 32-bit
+    ; process. Select the native registry view before touching HKLM so a
+    ; per-machine uninstall entry is not hidden under WOW6432Node.
+    SetRegView 64
+    SetShellVarContext {{SHELL_VAR_CONTEXT}}
+
     ; Display language selection dialog
     !insertmacro MUI_LANGDLL_DISPLAY
+
+    ; /D= populates $INSTDIR before .onInit and is removed from $CMDLINE, so a
+    ; value that differs from the compiled default is an explicit override and
+    ; must win. Otherwise reuse the previous installation directory, or keep
+    ; the default directory of the selected install mode.
+    StrCpy $R0 "{{DEFAULT_INSTALL_DIR}}"
+    ${If} $INSTDIR == $R0
+        ReadRegStr $R1 {{REGISTRY_ROOT}} "Software\${APP_NAME}" "InstallDir"
+        ${If} $R1 != ""
+            StrCpy $INSTDIR $R1
+        ${EndIf}
+    ${EndIf}
 
     ; Check if the application is currently running
     ${nsProcess::FindProcess} "${APP_EXECUTABLE}" $R0
@@ -233,8 +253,8 @@ Section "Uninstall"
     RMDir "$SMPROGRAMS\${APP_NAME}"
     
     ; Remove registry entries
-    DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP_NAME}"
-    DeleteRegKey /ifempty HKCU "Software\${APP_NAME}"
+    DeleteRegKey {{REGISTRY_ROOT}} "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP_NAME}"
+    DeleteRegKey /ifempty {{REGISTRY_ROOT}} "Software\${APP_NAME}"
     
     ; Show uninstall completion message
     MessageBox MB_OK "$(MSG_UNINSTALL_COMPLETE)"
@@ -244,6 +264,12 @@ SectionEnd
 ; Uninstaller Functions
 ; ============================================
 Function un.onInit
+    ; Match the installer's registry view and shell context, and rely on
+    ; RequestExecutionLevel applying to the uninstaller as well, so a
+    ; per-machine uninstall can remove the HKLM entry and all-users shortcuts.
+    SetRegView 64
+    SetShellVarContext {{SHELL_VAR_CONTEXT}}
+
     ; Restore language selected during installation
     !insertmacro MUI_UNGETLANGUAGE
     
