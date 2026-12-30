@@ -91,11 +91,10 @@ ManifestDPIAwareness PerMonitorV2
 Name "$(APP_DISPLAY_NAME) v${APP_VERSION}"
 OutFile "${INSTALLER_OUTPUT_PATH}"
 
-; Default installation directory. The previous installation directory is
-; restored in .onInit after selecting the registry view: InstallDirRegKey
-; ignores SetRegView, so it would read the 32-bit view for a per-machine
-; installation.
-InstallDir "{{DEFAULT_INSTALL_DIR}}"
+; The install directory is resolved in .onInit after selecting the registry
+; view. InstallDirRegKey ignores SetRegView, and leaving InstallDir empty is
+; what lets .onInit tell whether /D= had already populated $INSTDIR.
+InstallDir ""
 
 ; `user` for a per-user install, `admin` for a per-machine install.
 RequestExecutionLevel {{EXECUTION_LEVEL}}
@@ -173,15 +172,15 @@ Function .onInit
     ; Display language selection dialog
     !insertmacro MUI_LANGDLL_DISPLAY
 
-    ; /D= populates $INSTDIR before .onInit and is removed from $CMDLINE, so a
-    ; value that differs from the compiled default is an explicit override and
-    ; must win. Otherwise reuse the previous installation directory, or keep
-    ; the default directory of the selected install mode.
-    StrCpy $R0 "{{DEFAULT_INSTALL_DIR}}"
-    ${If} $INSTDIR == $R0
+    ; /D= populates $INSTDIR before .onInit and is removed from $CMDLINE, so an
+    ; empty value means no override was given. Reuse the previous installation
+    ; directory, or fall back to the directory of the selected install mode.
+    ${If} $INSTDIR == ""
         ReadRegStr $R1 {{REGISTRY_ROOT}} "Software\${APP_NAME}" "InstallDir"
         ${If} $R1 != ""
             StrCpy $INSTDIR $R1
+        ${Else}
+            StrCpy $INSTDIR "{{DEFAULT_INSTALL_DIR}}"
         ${EndIf}
     ${EndIf}
 
@@ -254,7 +253,7 @@ Section "Uninstall"
     
     ; Remove registry entries
     DeleteRegKey {{REGISTRY_ROOT}} "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP_NAME}"
-    DeleteRegKey /ifempty {{REGISTRY_ROOT}} "Software\${APP_NAME}"
+    DeleteRegKey {{REGISTRY_ROOT}} "Software\${APP_NAME}"
     
     ; Show uninstall completion message
     MessageBox MB_OK "$(MSG_UNINSTALL_COMPLETE)"
