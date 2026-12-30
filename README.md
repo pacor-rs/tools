@@ -61,11 +61,11 @@ values from `platforms.windows.installer_format` (`{ nsis = "user" }` or
 Things the NSIS template has to respect:
 
 * `InstallDirRegKey` ignores `SetRegView`, so it cannot read the native
-  registry view of a per-machine installation. The template keeps the default
-  in `InstallDir`; in `.onInit`, after `SetRegView 64`, it compares `$INSTDIR`
-  with the expanded default. A different value came from `/D=` (which NSIS
-  removes from `$CMDLINE`) and wins; otherwise the previous `InstallDir` is
-  read from `{{REGISTRY_ROOT}}` and applied when present;
+  registry view of a per-machine installation, and `/D=` is removed from
+  `$CMDLINE`. The template leaves `InstallDir` empty so `/D=` is the only source
+  that populates `$INSTDIR` before `.onInit`; after `SetRegView 64`, an empty
+  `$INSTDIR` is resolved from the previous `InstallDir` in `{{REGISTRY_ROOT}}`,
+  falling back to `{{DEFAULT_INSTALL_DIR}}`;
 * NSIS itself is a 32-bit process while pacor only packages 64-bit
   applications. `SetRegView 64` is set in `.onInit` and `un.onInit` so HKLM
   writes and deletes use the native view instead of `WOW6432Node`;
@@ -75,6 +75,9 @@ Things the NSIS template has to respect:
 * `RequestExecutionLevel` applies to the generated uninstaller too, which is
   what lets a per-machine uninstall remove its HKLM entry and all-users
   shortcuts.
+* uninstall removes `Software\${APP_NAME}` outright, including `InstallDir`,
+  `Version` and the MUI language preference, so a later install cannot restore
+  an old directory; only the uninstall entry is deleted first.
 
 ### Windows (MSI)
 
@@ -169,3 +172,4 @@ copies.
 | `1.1` | `v1` plus the WiX placeholders listed above; `windows/nsis/**` is unchanged. |
 | `1.2` | `1.1` plus a flattened NSIS Start Menu: one top-level `$(APP_DISPLAY_NAME).lnk`, no per-app folder and no uninstall shortcut; upgrades remove the old folder. No placeholder changed. |
 | `1.3` | `1.2` plus NSIS per-machine support: `{{DEFAULT_INSTALL_DIR}}`, `{{EXECUTION_LEVEL}}`, `{{REGISTRY_ROOT}}` and `{{SHELL_VAR_CONTEXT}}`. The default per-user output keeps installing below `%LOCALAPPDATA%` without elevation. |
+| `1.3.1` | `1.3` with an exact `/D=` override (empty `InstallDir` resolved in `.onInit`) and a clean uninstall that removes `Software\${APP_NAME}` instead of leaving it behind. No placeholder changed. |
